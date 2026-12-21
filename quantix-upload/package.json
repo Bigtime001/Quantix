@@ -1,0 +1,25 @@
+{
+  "name": "quantix",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "api": "node --watch server.js",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@react-oauth/google": "^0.13.5",
+    "framer-motion": "^15.0.2",
+    "google-auth-library": "^11.4.1",
+    "i18n-iso-countries": "^7.14.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-markdown": "^10.1.0"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0"
+  }
+}
