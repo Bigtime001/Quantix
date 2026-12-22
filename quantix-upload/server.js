@@ -14,7 +14,7 @@ const API_KEY = process.env.TWELVE_DATA_API_KEY?.trim();
 const KOBO_API_KEY = process.env.KOBO_API_KEY?.trim();
 const PYTHON_ENGINE_URL = (process.env.PYTHON_ENGINE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
-const DIST_DIR = fileURLToPath(new URL('./dist/', import.meta.url));
+const DIST_DIR = resolve(fileURLToPath(new URL('./dist/', import.meta.url)));
 const SUPPORTED_MARKETS = new Set(['united states', 'nigeria']);
 const CACHE_DURATION = 24 * 60 * 60 * 1000;
 
