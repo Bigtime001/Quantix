@@ -218,7 +218,7 @@ const googleId = process.env.GOOGLE_CLIENT_ID?.trim();
 const google = new OAuth2Client(googleId);
 const secure = process.env.QUANTIX_SECURE_COOKIE === 'true' || process.env.NODE_ENV === 'production';
 const sessionAge = 30 * 86400;
-const origins = new Set((process.env.QUANTIX_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173').split(',').map(s=>s.trim()));
+const origins = new Set((process.env.QUANTIX_ORIGINS || 'https://quantix-web-ylr0.onrender.com,http://localhost:5173,http://127.0.0.1:5173').split(',').map(s=>s.trim()));
 database.exec(`CREATE TABLE IF NOT EXISTS google_users (sub TEXT PRIMARY KEY, email TEXT NOT NULL, picture TEXT, name TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS auth_sessions (token_hash TEXT PRIMARY KEY, sub TEXT NOT NULL REFERENCES google_users(sub), expires INTEGER NOT NULL);`);
 const digest = token => createHash('sha256').update(token).digest('hex');
