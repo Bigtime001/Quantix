@@ -342,7 +342,7 @@ const server=createServer(async(request,response)=>{
     return respond(response,404,{message:'Endpoint not found.'});
   } catch(error){logError('Market API error:',error);return respond(response,502,{message:'Unable to retrieve market data.'});}
 });
-server.listen(Number(process.env.QUANTIX_PORT??3001),'127.0.0.1',()=>{
+server.listen(Number(process.env.PORT || process.env.QUANTIX_PORT || 3001), '0.0.0.0', () => {
   console.log(`Quantix API listening on port ${server.address().port}`);
   console.log(`Twelve Data API: ${API_KEY?'Configured':'Missing API key'}`);
   console.log(`Kobo API: ${KOBO_API_KEY?'Configured':'Missing API key'}`);
