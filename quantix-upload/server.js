@@ -3,6 +3,8 @@ import { randomBytes, createHash } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, resolve, sep } from 'node:path';
 import { loadEnvFile } from 'node:process';
 
 try { loadEnvFile(fileURLToPath(new URL('./.env', import.meta.url))); }
@@ -10,6 +12,9 @@ catch (error) { if (error.code !== 'ENOENT') throw error; }
 
 const API_KEY = process.env.TWELVE_DATA_API_KEY?.trim();
 const KOBO_API_KEY = process.env.KOBO_API_KEY?.trim();
+const PYTHON_ENGINE_URL = (process.env.PYTHON_ENGINE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+const DIST_DIR = fileURLToPath(new URL('./dist/', import.meta.url));
 const SUPPORTED_MARKETS = new Set(['united states', 'nigeria']);
 const CACHE_DURATION = 24 * 60 * 60 * 1000;
 
@@ -279,7 +284,7 @@ async function portfolioAssistant(req,res) {
   const usage=aiUsage.get(user.sub)||{until:now+60000,count:0,busy:false};
   if(usage.busy||usage.count>=5)return respond(res,429,{message:'Please wait before asking another question.'});
   usage.count++;usage.busy=true;aiUsage.set(user.sub,usage);
-  const model=process.env.GEMINI_MODEL?.trim()||'gemini-2.5-flash';
+  const model=GEMINI_MODEL;
   try {
     const upstream=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
       method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},signal:AbortSignal.timeout(60000),
@@ -296,6 +301,50 @@ async function portfolioAssistant(req,res) {
     if(!answer)return respond(res,502,{message:'No answer returned. Try rephrasing your question.'});
     return respond(res,200,{answer});
   }catch{return respond(res,502,{message:'AI service unavailable. Try again.'});}finally{usage.busy=false;}
+}
+
+
+const MIME_TYPES = {
+  '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8',
+  '.mjs':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8',
+  '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml',
+  '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg',
+  '.webp':'image/webp', '.ico':'image/x-icon', '.woff':'font/woff',
+  '.woff2':'font/woff2', '.ttf':'font/ttf', '.txt':'text/plain; charset=utf-8'
+};
+
+async function serveFrontend(request,response,pathname) {
+  if(request.method !== 'GET' && request.method !== 'HEAD') {
+    response.writeHead(405, {'Allow':'GET, HEAD'});
+    return response.end();
+  }
+  let decoded;
+  try { decoded = decodeURIComponent(pathname); }
+  catch { return respond(response,400,{message:'Invalid URL.'}); }
+  const requested = resolve(DIST_DIR, `.${decoded}`);
+  if(requested !== DIST_DIR && !requested.startsWith(DIST_DIR + sep)) {
+    return respond(response,403,{message:'Forbidden.'});
+  }
+  let filePath = requested;
+  try {
+    const info = await stat(filePath);
+    if(info.isDirectory()) filePath = resolve(filePath,'index.html');
+    await stat(filePath);
+  } catch {
+    filePath = resolve(DIST_DIR,'index.html');
+  }
+  try {
+    const content = await readFile(filePath);
+    response.writeHead(200, {
+      'Content-Type':MIME_TYPES[extname(filePath).toLowerCase()] || 'application/octet-stream',
+      'Content-Length':content.length,
+      'Cache-Control':filePath.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable',
+      'X-Content-Type-Options':'nosniff'
+    });
+    return response.end(request.method === 'HEAD' ? undefined : content);
+  } catch {
+    return respond(response,503,{message:'Frontend build not found. Run npm run build before starting the production server.'});
+  }
 }
 
 const server=createServer(async(request,response)=>{
@@ -328,7 +377,7 @@ const server=createServer(async(request,response)=>{
       const owner=currentUser(request); if(!owner) return respond(response,401,{message:'Sign in to optimize your portfolio.'});
       let body; try { body=await authBody(request); } catch { return respond(response,400,{message:'Invalid portfolio request.'}); }
       try {
-        const upstream=await fetch('http://127.0.0.1:8000'+({'/api/backtest':'/backtest/live','/api/optimize':'/optimize/live','/api/simulate':'/simulate/live','/api/risk':'/risk/live'}[url.pathname]),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});
+        const upstream=await fetch(PYTHON_ENGINE_URL+({'/api/backtest':'/backtest/live','/api/optimize':'/optimize/live','/api/simulate':'/simulate/live','/api/risk':'/risk/live'}[url.pathname]),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});
         const data=await upstream.json();
         if(upstream.ok&&url.pathname==='/api/backtest'){
           const {history,...summary}=data;
@@ -339,11 +388,14 @@ const server=createServer(async(request,response)=>{
     }
     if(/^\/api\/portfolios(?:\/[a-f0-9]{32})?$/.test(url.pathname)) return await portfolios(request,response,url.pathname);
     if(url.pathname.startsWith('/api/auth/')) { try { return await auth(request,response,url.pathname); } catch { return respond(response,500,{message:'Authentication service failed.'}); } }
-    return respond(response,404,{message:'Endpoint not found.'});
+    if(url.pathname.startsWith('/api/')) return respond(response,404,{message:'Endpoint not found.'});
+    return await serveFrontend(request,response,url.pathname);
   } catch(error){logError('Market API error:',error);return respond(response,502,{message:'Unable to retrieve market data.'});}
 });
 server.listen(Number(process.env.PORT || process.env.QUANTIX_PORT || 3001), '0.0.0.0', () => {
   console.log(`Quantix API listening on port ${server.address().port}`);
   console.log(`Twelve Data API: ${API_KEY?'Configured':'Missing API key'}`);
   console.log(`Kobo API: ${KOBO_API_KEY?'Configured':'Missing API key'}`);
+  console.log(`Python engine: ${PYTHON_ENGINE_URL}`);
+  console.log(`Gemini model: ${GEMINI_MODEL}`);
 });
